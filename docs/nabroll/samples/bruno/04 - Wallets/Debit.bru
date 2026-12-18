@@ -1,0 +1,26 @@
+meta {
+  name: Debit
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{base_url}}/api/v2/wallets/debit
+  body: json
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+body:json {
+  {
+    "currency_code":     "NGN",
+    "amount":            1500.00,
+    "balance_type":      "wallet",
+    "financial_service": "manual.payout",
+    "request_ref":       "payout-{{$timestamp}}",
+    "narration":         "Manual debit test"
+  }
+}

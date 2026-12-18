@@ -1,0 +1,26 @@
+<?php
+
+namespace App\Http\Middleware;
+
+use Closure;
+use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\Response;
+
+class EnsureRole
+{
+    public function handle(Request $request, Closure $next, string ...$roles): Response
+    {
+        $user = $request->user();
+
+        if ($user === null) {
+            abort(403, 'You do not have permission to perform this action.');
+        }
+
+        // Admin is a superuser and passes every role check.
+        if ($user->role !== 'admin' && ! in_array($user->role, $roles, true)) {
+            abort(403, 'You do not have permission to perform this action.');
+        }
+
+        return $next($request);
+    }
+}

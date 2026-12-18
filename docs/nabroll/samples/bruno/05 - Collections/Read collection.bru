@@ -1,0 +1,18 @@
+meta {
+  name: Read collection
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{base_url}}/api/v2/collections/{{collection_id}}
+  body: none
+}
+
+headers {
+  Accept: application/json
+}
+
+docs {
+  Scope: `collections.read`. Set `collection_id` in the environment.
+}

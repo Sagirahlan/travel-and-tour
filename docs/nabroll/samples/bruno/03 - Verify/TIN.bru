@@ -1,0 +1,18 @@
+meta {
+  name: TIN
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{base_url}}/api/v2/verify/tin
+  body: none
+}
+
+headers {
+  Accept: application/json
+}
+
+params:query {
+  tin: 12345678
+}

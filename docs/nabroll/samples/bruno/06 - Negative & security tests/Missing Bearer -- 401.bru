@@ -1,0 +1,15 @@
+meta {
+  name: Missing Bearer -> 401
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{base_url}}/api/v2/auth/me
+  body: none
+  auth: none
+}
+
+headers {
+  Accept: application/json
+}

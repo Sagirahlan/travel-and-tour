@@ -1,0 +1,27 @@
+meta {
+  name: Reject schedule
+  type: http
+  seq: 8
+}
+
+post {
+  url: {{base_url}}/api/v2/payments/schedules/{{batch_id}}/reject
+  body: json
+  auth: none
+}
+
+headers {
+  Accept: application/json
+  Content-Type: application/json
+  Authorization: Bearer {{jwt_user_token}}
+}
+
+body:json {
+  {
+    "reason": "Rejected via API v2"
+  }
+}
+
+docs {
+  Soft-reject Pending / Partial Approval. Omit item_ids to reject the whole schedule; pass item_ids (schedule_loc_id[]) to reject selected lines only. Draft batches must use Cancel instead.
+}

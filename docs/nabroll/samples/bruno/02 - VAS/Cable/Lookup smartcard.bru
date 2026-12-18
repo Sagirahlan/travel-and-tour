@@ -1,0 +1,19 @@
+meta {
+  name: Lookup smartcard
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{base_url}}/api/v2/vas/cable/lookup
+  body: none
+}
+
+headers {
+  Accept: application/json
+}
+
+params:query {
+  provider: DSTV
+  smartcard: 12345678
+}

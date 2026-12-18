@@ -1,0 +1,18 @@
+meta {
+  name: Collections summary
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{base_url}}/api/v2/collections/summary
+  body: none
+}
+
+headers {
+  Accept: application/json
+}
+
+docs {
+  Scope: `collections.summary`.
+}

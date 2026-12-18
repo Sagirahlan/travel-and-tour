@@ -1,0 +1,23 @@
+meta {
+  name: Org banks
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{base_url}}/api/v2/org/banks
+  body: none
+  auth: none
+}
+
+headers {
+  Accept: application/json
+  Authorization: Bearer {{jwt_user_token}}
+}
+
+docs {
+  Scope: `org.banks.list`.
+  Source: `banks` table only (active rows). No client_usr_banks join.
+  
+  Items: `bank`, `bank_abbr`, `bank_code`, `is_nibss`, `is_micro`.
+}

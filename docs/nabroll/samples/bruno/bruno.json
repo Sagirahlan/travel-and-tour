@@ -1,0 +1,12 @@
+{
+  "version": "1",
+  "name": "NABRoll API v2",
+  "type": "collection",
+  "ignore": [
+    "node_modules",
+    ".git",
+    "_gen_from_postman.py",
+    "*.pyc",
+    "__pycache__"
+  ]
+}

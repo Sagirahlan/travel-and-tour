@@ -1,0 +1,18 @@
+meta {
+  name: Balance
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{base_url}}/api/v2/wallets/balance
+  body: none
+}
+
+headers {
+  Accept: application/json
+}
+
+params:query {
+  currency: NGN
+}

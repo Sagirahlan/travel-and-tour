@@ -1,0 +1,25 @@
+meta {
+  name: Verify collection
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{base_url}}/api/v2/collections/verify
+  body: json
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+body:json {
+  {
+    "transactionRef": "{{transaction_ref}}"
+  }
+}
+
+docs {
+  Scope: `collections.verify`. Run after initiate (uses `transaction_ref` from env).
+}

@@ -1,0 +1,26 @@
+meta {
+  name: Account name (NIBSS)
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{base_url}}/api/v2/verify/account-name?bank_code={{bank_code}}&acct_no={{acct_no}}
+  body: none
+  auth: none
+}
+
+params:query {
+  bank_code: {{bank_code}}
+  acct_no: {{acct_no}}
+}
+
+headers {
+  Accept: application/json
+  Authorization: Bearer {{jwt_org_token}}
+}
+
+docs {
+  Scope: `verify.account-name`.
+  Query: `bank_code` + `acct_no` (aliases: `bankCode`, `acctNo`).
+}

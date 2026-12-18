@@ -1,0 +1,27 @@
+meta {
+  name: Org profile
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{base_url}}/api/v2/org/profile
+  body: none
+  auth: none
+}
+
+headers {
+  Accept: application/json
+  Authorization: Bearer {{jwt_org_token}}
+}
+
+docs {
+  Scope: `org.profile.read`.
+  
+  Allowlisted fields: org_id, org, org_title, address, contact_*, state_id,
+  logo_path, regdate, desktop_api_enabled, settlement_bank_code / acct_no / acct_name,
+  parent_org_id, is_sub_org, collection_callback_url.
+  
+  Never returned: org_code, credentials, charges, balances, KYC extras,
+  collection_comms_*, settlement_split_*, org_preferences_json, etc.
+}

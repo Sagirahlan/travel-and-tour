@@ -1,0 +1,38 @@
+meta {
+  name: Create bank account
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{base_url}}/api/v2/payments/bank-accounts
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+  Authorization: Bearer {{jwt_user_token}}
+}
+
+body:json {
+  {
+    "acct_no":   "{{acct_no}}",
+    "bank_code": "{{bank_code}}",
+    "acct_name": "Acme Logistics Limited",
+    "remark":   "Vendor payouts"
+  }
+}
+
+script:post-response {
+  try {
+    const j = res.getBody();
+    const data = typeof j === 'string' ? JSON.parse(j) : j;
+    const d = (data && data.data) ? data.data : data;
+  if (d.id != null) bru.setEnvVar("bank_account_id", String(d.id));
+    if (Array.isArray(d.items) && d.items[0] && d.items[0].id != null) {
+      bru.setEnvVar("bank_account_id", String(d.items[0].id));
+    }
+  } catch (e) {}
+}

@@ -1,0 +1,31 @@
+meta {
+  name: Approve bank account (TFA)
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{base_url}}/api/v2/payments/bank-accounts/{{bank_account_id}}/approve
+  body: none
+}
+
+headers {
+  Accept: application/json
+  X-TFA-Code: {{tfa_code}}
+}
+
+script:post-response {
+  try {
+    const j = res.getBody();
+    const data = typeof j === 'string' ? JSON.parse(j) : j;
+    const d = (data && data.data) ? data.data : data;
+  if (d.id != null) bru.setEnvVar("bank_account_id", String(d.id));
+    if (Array.isArray(d.items) && d.items[0] && d.items[0].id != null) {
+      bru.setEnvVar("bank_account_id", String(d.items[0].id));
+    }
+  } catch (e) {}
+}
+
+docs {
+  Either pre-elevate via `00 - Auth › 03. TFA verify` and remove the `X-TFA-Code` header, OR keep the header set to a fresh code.
+}

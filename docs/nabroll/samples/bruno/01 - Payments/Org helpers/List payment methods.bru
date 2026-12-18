@@ -1,0 +1,16 @@
+meta {
+  name: List payment methods
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{base_url}}/api/v2/payments/payment-methods
+  body: none
+  auth: none
+}
+
+headers {
+  Accept: application/json
+  Authorization: Bearer {{jwt_user_token}}
+}

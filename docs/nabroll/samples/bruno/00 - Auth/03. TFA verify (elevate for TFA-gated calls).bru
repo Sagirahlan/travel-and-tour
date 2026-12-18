@@ -1,0 +1,45 @@
+meta {
+  name: 03. TFA verify (elevate for TFA-gated calls)
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{base_url}}/api/v2/auth/tfa-verify
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+  Authorization: Bearer  {{jwt_user_token}}
+}
+
+body:json {
+  {
+    "tfaCode": "{{tfa_code}}"
+  }
+}
+
+script:post-response {
+  try {
+    const j = res.getBody();
+    const data = typeof j === 'string' ? JSON.parse(j) : j;
+    const d = data && data.data;
+    if (d && d.access_token) {
+      bru.setEnvVar("access_token", d.access_token);
+    }
+    if (d && d.user_id != null) bru.setEnvVar("user_id", String(d.user_id));
+    if (d && d.org_id != null) bru.setEnvVar("org_id", String(d.org_id));
+    if (d && d.org_title) bru.setEnvVar("org_title", d.org_title);
+    if (d && d.user_api_key) bru.setEnvVar("user_api_key", d.user_api_key);
+    if (d && d.expires_in != null) {
+      bru.setEnvVar("expires_at", String(Date.now() + (Number(d.expires_in) * 1000)));
+    }
+  } catch (e) {}
+}
+
+docs {
+  Stamps the `tfa` claim on the JWT for the next 600 s. The previous token's `jti` is revoked.
+}

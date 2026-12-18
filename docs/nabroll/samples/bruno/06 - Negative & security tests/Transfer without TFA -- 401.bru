@@ -1,0 +1,29 @@
+meta {
+  name: Transfer without TFA -> 401
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{base_url}}/api/v2/wallets/transfer
+  body: json
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+body:json {
+  {
+    "to_org_id":         2001,
+    "currency_code":     "NGN",
+    "amount":            10.00,
+    "financial_service": "intercompany.transfer",
+    "request_ref":       "xfer-notfa-{{$timestamp}}"
+  }
+}
+
+docs {
+  Run with a **user** token that has NOT been elevated via tfa-verify. Expect `401 TFA required`.
+}

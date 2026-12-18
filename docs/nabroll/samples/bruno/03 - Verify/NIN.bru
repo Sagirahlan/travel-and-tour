@@ -1,0 +1,18 @@
+meta {
+  name: NIN
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{base_url}}/api/v2/verify/nin
+  body: none
+}
+
+headers {
+  Accept: application/json
+}
+
+params:query {
+  nin: 12345678901
+}

@@ -1,0 +1,2239 @@
+{
+  "info": {
+    "_postman_id": "a8f5cbe4-7a3f-4a3e-9f1d-nabrollv2",
+    "name": "NABRoll API v2",
+    "description": "# NABRoll Unified API v2 — Postman test collection\n\nDrives `/api/v2/*` end-to-end:\n* `auth` (login, **user-auto-login**, **app-login**, m2m, tfa-verify, revalidate-password, refresh, logout, me)\n* `payments` (bank-accounts, schedules incl. **reject**, disbursements)\n* `vas` / `verify` / `wallets` / `collections`\n\n## Setup\n1. Import `NABRoll-API-v2.postman_environment.json` and select it.\n2. Fill in `base_url`, `username`, `pwd` (plaintext locally — pre-request scripts MD5 it before send), and either:\n   * Integrator login: `api_key` + `api_secret` → **00 - Auth › 02. User login**\n   * User auto-login: `api_key` + `api_secret` + `username` + `user_id` → **02a. User auto-login** (no pwd)\n   * SPA/mobile login: `org_id` → **02b. App login** (no api_secret)\n3. The collection auto-captures `access_token`, `scopes`/`rbac`, `org_id`, `user_id`.\n4. For TFA-flagged calls, run **03. TFA verify** with a fresh code first.\n\n## Schedule lifecycle\n* **cancel** — Draft hard-delete only\n* **reject** — Pending / Partial Approval soft-reject (whole or `item_ids`)\n* **approve** — TFA; intermediate advances chain; final queues NIBSS convert\n\n## Conventions\n* `Authorization: Bearer {{access_token}}` is set at the collection level.\n* Integrator mint uses `X-Api-*` HMAC headers; `api_secret` never POSTed.\n* `X-TFA-Code: {{tfa_code}}` is sent on TFA-flagged endpoints as a one-shot alternative.\n",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{access_token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Optional: warn when the cached token is close to expiry.",
+          "const exp = Number(pm.collectionVariables.get('expires_at') || 0);",
+          "if (exp && Date.now() > exp - 60000) {",
+          "  console.log('[NABRoll v2] Bearer token expires in <1 min — consider running 00 - Auth › 05. Refresh.');",
+          "}"
+        ]
+      }
+    },
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Collection-level test: ensure JSON envelope shape is consistent.",
+          "try {",
+          "  const j = pm.response.json();",
+          "  pm.test('Envelope: response is JSON', () => pm.expect(j).to.be.an('object'));",
+          "  pm.test('Envelope: has status/code/success/data', () => {",
+          "    pm.expect(j).to.have.property('status');",
+          "    pm.expect(j).to.have.property('code');",
+          "    pm.expect(j).to.have.property('success');",
+          "    pm.expect(j).to.have.property('data');",
+          "  });",
+          "} catch (e) { /* non-JSON responses (e.g. CI 404 HTML) skip */ }"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "access_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "expires_at",
+      "value": "0",
+      "type": "string"
+    },
+    {
+      "key": "user_api_key",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "org_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "user_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "batch_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "bank_account_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "disbursement_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "history_id",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "00 - Auth",
+      "description": "Token issuance, elevation, refresh, revocation.",
+      "item": [
+        {
+          "name": "01. M2M login (machine-to-machine)",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v2/auth/m2m",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v2",
+                "auth",
+                "m2m"
+              ]
+            },
+            "description": "Mints an org-only JWT via HMAC headers. Never send apiSecret in the body.\n\nHeaders: X-Api-Key, X-Api-Timestamp, X-Api-Nonce, X-Api-Signature"
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Build X-Api-* HMAC mint headers. api_secret stays in env — never in body.",
+                  "function nabHmacMintHeaders(apiKey, apiSecret, method, apiPath, rawBody) {",
+                  "  const ts = String(Math.floor(Date.now() / 1000));",
+                  "  let nonce = \"\";",
+                  "  for (let i = 0; i < 32; i++) nonce += Math.floor(Math.random() * 16).toString(16);",
+                  "  const bodyHash = CryptoJS.SHA256(rawBody || \"\").toString();",
+                  "  const sts = [ts, nonce, method.toUpperCase(), apiPath, bodyHash].join('\\n');",
+                  "  const sig = CryptoJS.HmacSHA256(sts, apiSecret).toString();",
+                  "  return { apiKey, ts, nonce, sig };",
+                  "}",
+                  "const apiKey = pm.environment.get('api_key') || '';",
+                  "const apiSecret = pm.environment.get('api_secret') || '';",
+                  "const rawBody = '{}';",
+                  "pm.request.body.update({ mode: 'raw', raw: rawBody });",
+                  "const h = nabHmacMintHeaders(apiKey, apiSecret, 'POST', '/api/v2/auth/m2m', rawBody);",
+                  "pm.request.headers.upsert({ key: 'Content-Type', value: 'application/json' });",
+                  "pm.request.headers.upsert({ key: 'X-Api-Key', value: h.apiKey });",
+                  "pm.request.headers.upsert({ key: 'X-Api-Timestamp', value: h.ts });",
+                  "pm.request.headers.upsert({ key: 'X-Api-Nonce', value: h.nonce });",
+                  "pm.request.headers.upsert({ key: 'X-Api-Signature', value: h.sig });"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json();",
+                  "pm.test('200 OK', () => pm.expect(pm.response.code).to.eql(200));",
+                  "pm.test('success=true', () => pm.expect(j.success).to.be.true);",
+                  "if (j.data && j.data.access_token) {",
+                  "  pm.collectionVariables.set('access_token', j.data.access_token);",
+                  "  pm.collectionVariables.set('expires_at', String(Date.now() + (j.data.expires_in || 900) * 1000));",
+                  "  if (j.data.org_id) pm.collectionVariables.set('org_id', String(j.data.org_id));",
+                  "  console.log('[NABRoll v2] cached M2M token, scopes:', j.data.scopes);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "02. User login",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\":  \"{{username}}\",\n  \"pwd\":       \"{{pwd_wire}}\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v2/auth/login",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v2",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Issues a user JWT. HMAC mint headers prove api_secret; body is username + md5(pwd) only."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Build X-Api-* HMAC mint headers. api_secret stays in env — never in body.",
+                  "function nabHmacMintHeaders(apiKey, apiSecret, method, apiPath, rawBody) {",
+                  "  const ts = String(Math.floor(Date.now() / 1000));",
+                  "  let nonce = \"\";",
+                  "  for (let i = 0; i < 32; i++) nonce += Math.floor(Math.random() * 16).toString(16);",
+                  "  const bodyHash = CryptoJS.SHA256(rawBody || \"\").toString();",
+                  "  const sts = [ts, nonce, method.toUpperCase(), apiPath, bodyHash].join('\\n');",
+                  "  const sig = CryptoJS.HmacSHA256(sts, apiSecret).toString();",
+                  "  return { apiKey, ts, nonce, sig };",
+                  "}",
+                  "const plain = pm.environment.get('pwd') || '';",
+                  "const s = String(plain);",
+                  "const pwdWire = /^[a-f0-9]{32}$/i.test(s) ? s.toLowerCase() : CryptoJS.MD5(s).toString();",
+                  "pm.variables.set('pwd_wire', pwdWire);",
+                  "const username = pm.environment.get('username') || '';",
+                  "const apiKey = pm.environment.get('api_key') || '';",
+                  "const apiSecret = pm.environment.get('api_secret') || '';",
+                  "const rawBody = JSON.stringify({ username: String(username), pwd: pwdWire });",
+                  "pm.request.body.update({ mode: 'raw', raw: rawBody });",
+                  "const h = nabHmacMintHeaders(apiKey, apiSecret, 'POST', '/api/v2/auth/login', rawBody);",
+                  "pm.request.headers.upsert({ key: 'Content-Type', value: 'application/json' });",
+                  "pm.request.headers.upsert({ key: 'X-Api-Key', value: h.apiKey });",
+                  "pm.request.headers.upsert({ key: 'X-Api-Timestamp', value: h.ts });",
+                  "pm.request.headers.upsert({ key: 'X-Api-Nonce', value: h.nonce });",
+                  "pm.request.headers.upsert({ key: 'X-Api-Signature', value: h.sig });"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json();",
+                  "pm.test('200 OK', () => pm.expect(pm.response.code).to.eql(200));",
+                  "pm.test('success=true', () => pm.expect(j.success).to.be.true);",
+                  "pm.test('access_token present', () => pm.expect(j.data.access_token).to.be.a('string').and.not.empty);",
+                  "if (j.data && j.data.access_token) {",
+                  "  pm.collectionVariables.set('access_token', j.data.access_token);",
+                  "  pm.collectionVariables.set('expires_at', String(Date.now() + (j.data.expires_in || 900) * 1000));",
+                  "  if (j.data.user_id)  pm.collectionVariables.set('user_id', String(j.data.user_id));",
+                  "  if (j.data.org_id)   pm.collectionVariables.set('org_id', String(j.data.org_id));",
+                  "  if (j.data.user_api_key) pm.collectionVariables.set('user_api_key', j.data.user_api_key);",
+                  "  if (j.data.org_code) pm.collectionVariables.set('org_code', j.data.org_code);",
+                  "  console.log('[NABRoll v2] cached user token, scopes:', j.data.scopes, 'rbac:', j.data.rbac);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "02a. User auto-login",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{username}}\",\n  \"userid\": {{user_id}}\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v2/auth/user-auto-login",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v2",
+                "auth",
+                "user-auto-login"
+              ]
+            },
+            "description": "HMAC mint + username + userid (no pwd). Same user JWT as /auth/login. TFA still via 03. TFA verify for approvals."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function nabHmacMintHeaders(apiKey, apiSecret, method, apiPath, rawBody) {",
+                  "  const ts = String(Math.floor(Date.now() / 1000));",
+                  "  let nonce = \"\";",
+                  "  for (let i = 0; i < 32; i++) nonce += Math.floor(Math.random() * 16).toString(16);",
+                  "  const bodyHash = CryptoJS.SHA256(rawBody || \"\").toString();",
+                  "  const sts = [ts, nonce, method.toUpperCase(), apiPath, bodyHash].join('\\n');",
+                  "  const sig = CryptoJS.HmacSHA256(sts, apiSecret).toString();",
+                  "  return { apiKey, ts, nonce, sig };",
+                  "}",
+                  "const username = pm.environment.get('username') || '';",
+                  "const userId = Number(pm.environment.get('user_id') || pm.collectionVariables.get('user_id') || 0);",
+                  "const apiKey = pm.environment.get('api_key') || '';",
+                  "const apiSecret = pm.environment.get('api_secret') || '';",
+                  "if (!userId) { throw new Error('Set user_id (from prior login) for user-auto-login'); }",
+                  "const rawBody = JSON.stringify({ username: String(username), userid: userId });",
+                  "pm.request.body.update({ mode: 'raw', raw: rawBody });",
+                  "const h = nabHmacMintHeaders(apiKey, apiSecret, 'POST', '/api/v2/auth/user-auto-login', rawBody);",
+                  "pm.request.headers.upsert({ key: 'Content-Type', value: 'application/json' });",
+                  "pm.request.headers.upsert({ key: 'X-Api-Key', value: h.apiKey });",
+                  "pm.request.headers.upsert({ key: 'X-Api-Timestamp', value: h.ts });",
+                  "pm.request.headers.upsert({ key: 'X-Api-Nonce', value: h.nonce });",
+                  "pm.request.headers.upsert({ key: 'X-Api-Signature', value: h.sig });"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json();",
+                  "pm.test('200 OK', () => pm.expect(pm.response.code).to.eql(200));",
+                  "pm.test('success=true', () => pm.expect(j.success).to.be.true);",
+                  "pm.test('access_token present', () => pm.expect(j.data.access_token).to.be.a('string').and.not.empty);",
+                  "if (j.data && j.data.access_token) {",
+                  "  pm.collectionVariables.set('access_token', j.data.access_token);",
+                  "  pm.environment.set('access_token', j.data.access_token);",
+                  "  pm.collectionVariables.set('expires_at', String(Date.now() + (j.data.expires_in || 900) * 1000));",
+                  "  if (j.data.user_id)  { pm.collectionVariables.set('user_id', String(j.data.user_id)); pm.environment.set('user_id', String(j.data.user_id)); }",
+                  "  if (j.data.org_id)   { pm.collectionVariables.set('org_id', String(j.data.org_id)); pm.environment.set('org_id', String(j.data.org_id)); }",
+                  "  if (j.data.user_api_key) pm.collectionVariables.set('user_api_key', j.data.user_api_key);",
+                  "  console.log('[NABRoll v2] cached user-auto-login token, scopes:', j.data.scopes);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "02b. App login (SPA / mobile)",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"org_id\": {{org_id}},\n  \"username\": \"{{username}}\",\n  \"pwd\": \"{{pwd_wire}}\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v2/auth/app-login",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v2",
+                "auth",
+                "app-login"
+              ]
+            },
+            "description": "SPA / mobile login with org_id (not org_code). Never send api_secret.\nResponse uses org_title from organizations.sub_org_title."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const plain = pm.environment.get('pwd') || '';",
+                  "const s = String(plain);",
+                  "const pwdWire = /^[a-f0-9]{32}$/i.test(s) ? s.toLowerCase() : CryptoJS.MD5(s).toString();",
+                  "pm.variables.set('pwd_wire', pwdWire);",
+                  "const username = pm.environment.get('username') || '';",
+                  "const orgId = Number(pm.environment.get('org_id') || 0);",
+                  "const rawBody = JSON.stringify({ org_id: orgId, username: String(username), pwd: pwdWire });",
+                  "pm.request.body.update({ mode: 'raw', raw: rawBody });"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json();",
+                  "pm.test('200 OK', () => pm.expect(pm.response.code).to.eql(200));",
+                  "pm.test('success=true', () => pm.expect(j.success).to.be.true);",
+                  "pm.test('access_token present', () => pm.expect(j.data.access_token).to.be.a('string').and.not.empty);",
+                  "pm.test('rbac present', () => {",
+                  "  pm.expect(j.data).to.have.property('rbac');",
+                  "  pm.expect(j.data.rbac).to.have.property('scopes');",
+                  "  pm.expect(j.data.rbac).to.have.property('roles');",
+                  "});",
+                  "if (j.data && j.data.access_token) {",
+                  "  pm.collectionVariables.set('access_token', j.data.access_token);",
+                  "  pm.collectionVariables.set('expires_at', String(Date.now() + (j.data.expires_in || 900) * 1000));",
+                  "  if (j.data.user_id)  pm.collectionVariables.set('user_id', String(j.data.user_id));",
+                  "  if (j.data.org_id)   pm.collectionVariables.set('org_id', String(j.data.org_id));",
+                  "  if (j.data.org_id) pm.collectionVariables.set('org_id', String(j.data.org_id));",
+                  "  if (j.data.user_api_key) pm.collectionVariables.set('user_api_key', j.data.user_api_key);",
+                  "  console.log('[NABRoll v2] cached APP user token, scopes:', j.data.scopes, 'roles:', j.data.rbac && j.data.rbac.roles);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "03. TFA verify (elevate for TFA-gated calls)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"tfaCode\": \"{{tfa_code}}\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v2/auth/tfa-verify",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v2",
+                "auth",
+                "tfa-verify"
+              ]
+            },
+            "description": "Stamps the `tfa` claim on the JWT for the next 600 s. The previous token's `jti` is revoked."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json();",
+                  "pm.test('200 OK', () => pm.expect(pm.response.code).to.eql(200));",
+                  "if (j.data && j.data.access_token) {",
+                  "  pm.collectionVariables.set('access_token', j.data.access_token);",
+                  "  pm.collectionVariables.set('expires_at', String(Date.now() + (j.data.expires_in || 900) * 1000));",
+                  "  console.log('[NABRoll v2] TFA elevated; new token cached.');",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "04. Revalidate password (refresh 24h prv claim)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"pwd\": \"{{pwd_wire}}\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v2/auth/revalidate-password",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v2",
+                "auth",
+                "revalidate-password"
+              ]
+            },
+            "description": "**Wire password:** `pwd` must be md5(plaintext) (32 hex). Pre-request script hashes env `pwd` → `pwd_wire`."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const plain = pm.environment.get('pwd') || '';",
+                  "const s = String(plain);",
+                  "const wire = /^[a-f0-9]{32}$/i.test(s) ? s.toLowerCase() : CryptoJS.MD5(s).toString();",
+                  "pm.variables.set('pwd_wire', wire);",
+                  "pm.request.body.update({ mode: 'raw', raw: JSON.stringify({ pwd: wire }) });"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json();",
+                  "pm.test('200 OK', () => pm.expect(pm.response.code).to.eql(200));",
+                  "if (j.data && j.data.access_token) {",
+                  "  pm.collectionVariables.set('access_token', j.data.access_token);",
+                  "  pm.collectionVariables.set('expires_at', String(Date.now() + (j.data.expires_in || 900) * 1000));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "05. Refresh token",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v2/auth/refresh",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v2",
+                "auth",
+                "refresh"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json();",
+                  "pm.test('200 OK', () => pm.expect(pm.response.code).to.eql(200));",
+                  "if (j.data && j.data.access_token) {",
+                  "  pm.collectionVariables.set('access_token', j.data.access_token);",
+                  "  pm.collectionVariables.set('expires_at', String(Date.now() + (j.data.expires_in || 900) * 1000));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "06. Whoami (claims + effective scopes)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v2/auth/me",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v2",
+                "auth",
+                "me"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json();",
+                  "pm.test('200 OK', () => pm.expect(pm.response.code).to.eql(200));",
+                  "pm.test('has scopes', () => pm.expect(j.data.scopes).to.be.an('array'));",
+                  "console.log('[NABRoll v2] scopes for caller:', j.data.scopes);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "07. Logout (revoke jti)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v2/auth/logout",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v2",
+                "auth",
+                "logout"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.expect(pm.response.code).to.eql(200));",
+                  "pm.collectionVariables.set('access_token', '');",
+                  "pm.collectionVariables.set('expires_at', '0');"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "01 - Payments",
+      "description": "User-context payments: bank accounts, schedules, disbursements.",
+      "item": [
+        {
+          "name": "Bank accounts",
+          "item": [
+            {
+              "name": "List bank accounts",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/v2/payments/bank-accounts?page=1&per_page=25",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v2",
+                    "payments",
+                    "bank-accounts"
+                  ],
+                  "query": [
+                    {
+                      "key": "page",
+                      "value": "1"
+                    },
+                    {
+                      "key": "per_page",
+                      "value": "25"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const j = pm.response.json();",
+                      "pm.test('200 OK', () => pm.expect(pm.response.code).to.eql(200));",
+                      "if (j.data && Array.isArray(j.data.items) && j.data.items.length) {",
+                      "  pm.collectionVariables.set('bank_account_id', String(j.data.items[0].id));",
+                      "  console.log('[NABRoll v2] picked bank_account_id:', j.data.items[0].id);",
+                      "}"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Create bank account",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"acctNo\":   \"0123456789\",\n  \"bankCode\": \"044\",\n  \"acctName\": \"Acme Logistics Limited\",\n  \"remark\":   \"Vendor payouts\"\n}"
+                },
+                "url": {
+                  "raw": "{{base_url}}/api/v2/payments/bank-accounts",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v2",
+                    "payments",
+                    "bank-accounts"
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const j = pm.response.json();",
+                      "if (j.data && j.data.id) pm.collectionVariables.set('bank_account_id', String(j.data.id));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Approve bank account (TFA)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-TFA-Code",
+                    "value": "{{tfa_code}}",
+                    "description": "Optional: bypass needing /auth/tfa-verify by sending a fresh 6-digit TFA code."
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/v2/payments/bank-accounts/{{bank_account_id}}/approve",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v2",
+                    "payments",
+                    "bank-accounts",
+                    "{{bank_account_id}}",
+                    "approve"
+                  ]
+                },
+                "description": "Either pre-elevate via `00 - Auth › 03. TFA verify` and remove the `X-TFA-Code` header, OR keep the header set to a fresh code."
+              }
+            },
+            {
+              "name": "Revoke bank account",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/v2/payments/bank-accounts/{{bank_account_id}}/revoke",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v2",
+                    "payments",
+                    "bank-accounts",
+                    "{{bank_account_id}}",
+                    "revoke"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Schedules",
+          "item": [
+            {
+              "name": "List schedules",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/v2/payments/schedules?page=1&per_page=25",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v2",
+                    "payments",
+                    "schedules"
+                  ],
+                  "query": [
+                    {
+                      "key": "page",
+                      "value": "1"
+                    },
+                    {
+                      "key": "per_page",
+                      "value": "25"
+                    },
+                    {
+                      "key": "status",
+                      "value": "PendingApproval",
+                      "disabled": true
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Create schedule",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"scheduleTitle\": \"Postman test {{$timestamp}}\",\n  \"debitRemark\":   \"May payroll\",\n  \"debitAcctNo\":   \"0123456789\",\n  \"debitBankCode\": \"044\",\n  \"paymentMethod\": 1,\n  \"chargesFeeBearer\": \"Customer\"\n}"
+                },
+                "url": {
+                  "raw": "{{base_url}}/api/v2/payments/schedules",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v2",
+                    "payments",
+                    "schedules"
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const j = pm.response.json();",
+                      "if (j.data && j.data.batchId) {",
+                      "  pm.collectionVariables.set('batch_id', String(j.data.batchId));",
+                      "  console.log('[NABRoll v2] captured batch_id:', j.data.batchId);",
+                      "}"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Read schedule",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/v2/payments/schedules/{{batch_id}}",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v2",
+                    "payments",
+                    "schedules",
+                    "{{batch_id}}"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Pending schedules",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/v2/payments/schedules/pending",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v2",
+                    "payments",
+                    "schedules",
+                    "pending"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Submit schedule",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/v2/payments/schedules/{{batch_id}}/submit",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v2",
+                    "payments",
+                    "schedules",
+                    "{{batch_id}}",
+                    "submit"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Approve schedule (TFA)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-TFA-Code",
+                    "value": "{{tfa_code}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/v2/payments/schedules/{{batch_id}}/approve",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v2",
+                    "payments",
+                    "schedules",
+                    "{{batch_id}}",
+                    "approve"
+                  ]
+                },
+                "description": "TFA required. Intermediate approver advances chain; final (level 1) sets In Progress and queues NIBSS convert."
+              }
+            },
+            {
+              "name": "Cancel schedule (Draft only)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/v2/payments/schedules/{{batch_id}}/cancel",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v2",
+                    "payments",
+                    "schedules",
+                    "{{batch_id}}",
+                    "cancel"
+                  ]
+                },
+                "description": "Hard-deletes Draft schedules only. For Pending / Partial Approval use Reject schedule."
+              }
+            },
+            {
+              "name": "Reject schedule",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"reason\": \"Rejected via API v2 Postman\"\n}"
+                },
+                "url": {
+                  "raw": "{{base_url}}/api/v2/payments/schedules/{{batch_id}}/reject",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v2",
+                    "payments",
+                    "schedules",
+                    "{{batch_id}}",
+                    "reject"
+                  ]
+                },
+                "description": "Soft-reject Pending / Partial Approval. Omit item_ids for whole schedule; pass item_ids (schedule_loc_id[]) for selected lines. Draft batches must use Cancel."
+              }
+            }
+          ]
+        },
+        {
+          "name": "Disbursements",
+          "item": [
+            {
+              "name": "List disbursements",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/v2/payments/disbursements?page=1&per_page=25",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v2",
+                    "payments",
+                    "disbursements"
+                  ],
+                  "query": [
+                    {
+                      "key": "page",
+                      "value": "1"
+                    },
+                    {
+                      "key": "per_page",
+                      "value": "25"
+                    },
+                    {
+                      "key": "status",
+                      "value": "Failed",
+                      "disabled": true
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const j = pm.response.json();",
+                      "if (j.data && Array.isArray(j.data.items) && j.data.items.length) {",
+                      "  pm.collectionVariables.set('disbursement_id', String(j.data.items[0].pay_id || j.data.items[0].id));",
+                      "}"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Read disbursement",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/v2/payments/disbursements/{{disbursement_id}}",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v2",
+                    "payments",
+                    "disbursements",
+                    "{{disbursement_id}}"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Requery disbursement",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/v2/payments/disbursements/{{disbursement_id}}/requery",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v2",
+                    "payments",
+                    "disbursements",
+                    "{{disbursement_id}}",
+                    "requery"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Cancel disbursement",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/v2/payments/disbursements/{{disbursement_id}}/cancel",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v2",
+                    "payments",
+                    "disbursements",
+                    "{{disbursement_id}}",
+                    "cancel"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02 - VAS",
+      "item": [
+        {
+          "name": "Electricity",
+          "item": [
+            {
+              "name": "Lookup customer",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/v2/vas/electricity/lookup?disco=IBEDC&meter=1234567890&vendType=PREPAID",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v2",
+                    "vas",
+                    "electricity",
+                    "lookup"
+                  ],
+                  "query": [
+                    {
+                      "key": "disco",
+                      "value": "IBEDC"
+                    },
+                    {
+                      "key": "meter",
+                      "value": "1234567890"
+                    },
+                    {
+                      "key": "vendType",
+                      "value": "PREPAID"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Purchase electricity",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"disco\":    \"IBEDC\",\n  \"meter\":    \"1234567890\",\n  \"amount\":   2500.00,\n  \"vendType\": \"PREPAID\",\n  \"orderID\":  \"elec-{{$timestamp}}\",\n  \"mobile\":   \"08012345678\",\n  \"email\":    \"customer@example.com\",\n  \"name\":     \"John Doe\"\n}"
+                },
+                "url": {
+                  "raw": "{{base_url}}/api/v2/vas/electricity/purchase",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v2",
+                    "vas",
+                    "electricity",
+                    "purchase"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Airtime",
+          "item": [
+            {
+              "name": "Purchase airtime",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"mobile\":  \"08012345678\",\n  \"amount\":  1000.00,\n  \"telco\":   \"MTN\",\n  \"orderID\": \"airtime-{{$timestamp}}\"\n}"
+                },
+                "url": {
+                  "raw": "{{base_url}}/api/v2/vas/airtime/purchase",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v2",
+                    "vas",
+                    "airtime",
+                    "purchase"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Data",
+          "item": [
+            {
+              "name": "Purchase data",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"mobile\":   \"08012345678\",\n  \"bundleId\": \"MTN-1GB-30D\",\n  \"telco\":    \"MTN\",\n  \"orderID\":  \"data-{{$timestamp}}\",\n  \"amount\":   500.00\n}"
+                },
+                "url": {
+                  "raw": "{{base_url}}/api/v2/vas/data/purchase",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v2",
+                    "vas",
+                    "data",
+                    "purchase"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cable",
+          "item": [
+            {
+              "name": "Lookup smartcard",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/v2/vas/cable/lookup?provider=DSTV&smartcard=12345678",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v2",
+                    "vas",
+                    "cable",
+                    "lookup"
+                  ],
+                  "query": [
+                    {
+                      "key": "provider",
+                      "value": "DSTV"
+                    },
+                    {
+                      "key": "smartcard",
+                      "value": "12345678"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Purchase cable subscription",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"provider\":  \"DSTV\",\n  \"smartcard\": \"12345678\",\n  \"bouquet\":   \"DSTV-COMPACT\",\n  \"amount\":    10500.00,\n  \"orderID\":   \"cable-{{$timestamp}}\"\n}"
+                },
+                "url": {
+                  "raw": "{{base_url}}/api/v2/vas/cable/purchase",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v2",
+                    "vas",
+                    "cable",
+                    "purchase"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "History",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v2/vas/history?page=1&per_page=25",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v2",
+                "vas",
+                "history"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "per_page",
+                  "value": "25"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 - Verify",
+      "description": "M2M-friendly identity / banking verifications.",
+      "item": [
+        {
+          "name": "Account name (NIBSS)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v2/verify/account-name?bankCode=044&acctNo=0123456789",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v2",
+                "verify",
+                "account-name"
+              ],
+              "query": [
+                {
+                  "key": "bankCode",
+                  "value": "044"
+                },
+                {
+                  "key": "acctNo",
+                  "value": "0123456789"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "NIN",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v2/verify/nin?nin=12345678901",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v2",
+                "verify",
+                "nin"
+              ],
+              "query": [
+                {
+                  "key": "nin",
+                  "value": "12345678901"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "BVN (basic)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"bvn\": \"12345678901\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v2/verify/bvn",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v2",
+                "verify",
+                "bvn"
+              ]
+            }
+          }
+        },
+        {
+          "name": "BVN (with PII)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"bvn\": \"12345678901\",\n  \"dob\": \"1991-04-23\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v2/verify/bvn/full",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v2",
+                "verify",
+                "bvn",
+                "full"
+              ]
+            },
+            "description": "Requires the stricter `verify.bvn.with-details` scope (granted via `api_v2_org_scopes`)."
+          }
+        },
+        {
+          "name": "TIN",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v2/verify/tin?tin=12345678",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v2",
+                "verify",
+                "tin"
+              ],
+              "query": [
+                {
+                  "key": "tin",
+                  "value": "12345678"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 - Wallets",
+      "item": [
+        {
+          "name": "Balance",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v2/wallets/balance?currency=NGN",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v2",
+                "wallets",
+                "balance"
+              ],
+              "query": [
+                {
+                  "key": "currency",
+                  "value": "NGN"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "History",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v2/wallets/history?currency=NGN&limit=50&offset=0",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v2",
+                "wallets",
+                "history"
+              ],
+              "query": [
+                {
+                  "key": "currency",
+                  "value": "NGN"
+                },
+                {
+                  "key": "limit",
+                  "value": "50"
+                },
+                {
+                  "key": "offset",
+                  "value": "0"
+                },
+                {
+                  "key": "is_credit",
+                  "value": "1",
+                  "disabled": true
+                },
+                {
+                  "key": "financial_service",
+                  "value": "manual.topup",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "Successful",
+                  "disabled": true
+                },
+                {
+                  "key": "balance_type",
+                  "value": "wallet",
+                  "disabled": true
+                },
+                {
+                  "key": "from",
+                  "value": "2026-01-01",
+                  "disabled": true
+                },
+                {
+                  "key": "to",
+                  "value": "2026-12-31",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json();",
+                  "if (j.data && Array.isArray(j.data.items) && j.data.items.length) {",
+                  "  pm.collectionVariables.set('history_id', String(j.data.items[0].history_id || j.data.items[0].id));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Credit",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"currency_code\":     \"NGN\",\n  \"amount\":            10000.00,\n  \"balance_type\":      \"wallet\",\n  \"financial_service\": \"manual.topup\",\n  \"request_ref\":       \"topup-{{$timestamp}}\",\n  \"narration\":         \"Cash deposit via bank teller\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v2/wallets/credit",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v2",
+                "wallets",
+                "credit"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Debit",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"currency_code\":     \"NGN\",\n  \"amount\":            1500.00,\n  \"balance_type\":      \"wallet\",\n  \"financial_service\": \"manual.payout\",\n  \"request_ref\":       \"payout-{{$timestamp}}\",\n  \"narration\":         \"Manual debit test\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v2/wallets/debit",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v2",
+                "wallets",
+                "debit"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Charge",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"currency_code\":     \"NGN\",\n  \"amount\":            50.00,\n  \"balance_type\":      \"wallet\",\n  \"financial_service\": \"sft.charge\",\n  \"request_ref\":       \"charge-{{$timestamp}}\",\n  \"narration\":         \"SFT charge\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v2/wallets/charge",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v2",
+                "wallets",
+                "charge"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Hold (available -> unsettled)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"currency_code\":     \"NGN\",\n  \"amount\":            1000.00,\n  \"financial_service\": \"funds.hold\",\n  \"request_ref\":       \"hold-{{$timestamp}}\",\n  \"narration\":         \"Funds hold for pending payment\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v2/wallets/hold",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v2",
+                "wallets",
+                "hold"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Release (unsettled -> available)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"currency_code\":     \"NGN\",\n  \"amount\":            1000.00,\n  \"financial_service\": \"funds.release\",\n  \"request_ref\":       \"release-{{$timestamp}}\",\n  \"narration\":         \"Funds released to available\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v2/wallets/release",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v2",
+                "wallets",
+                "release"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Transfer (TFA)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-TFA-Code",
+                "value": "{{tfa_code}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to_org_id\":         2001,\n  \"currency_code\":     \"NGN\",\n  \"amount\":            500000.00,\n  \"financial_service\": \"intercompany.transfer\",\n  \"request_ref\":       \"xfer-{{$timestamp}}\",\n  \"narration\":         \"Postman test transfer\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v2/wallets/transfer",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v2",
+                "wallets",
+                "transfer"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Reverse (TFA)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-TFA-Code",
+                "value": "{{tfa_code}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"history_id\": {{history_id}},\n  \"reason\":     \"Postman test reversal\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v2/wallets/reverse",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v2",
+                "wallets",
+                "reverse"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 - Negative & security tests",
+      "description": "Smoke tests for the auth & authorization layer — useful to confirm scope checking, TFA gating, expiry, etc.",
+      "item": [
+        {
+          "name": "Missing Bearer -> 401",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v2/auth/me",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v2",
+                "auth",
+                "me"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 401', () => pm.expect(pm.response.code).to.eql(401));",
+                  "pm.test('message mentions Bearer', () => pm.expect(pm.response.json().message).to.match(/Bearer/i));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tampered token -> 401 Bad signature",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "eyJhbGciOiJIUzI1NiJ9.tampered.signature",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v2/auth/me",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v2",
+                "auth",
+                "me"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 401', () => pm.expect(pm.response.code).to.eql(401));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "M2M cannot transfer (user-only) -> 403",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to_org_id\":         2001,\n  \"currency_code\":     \"NGN\",\n  \"amount\":            100.00,\n  \"financial_service\": \"intercompany.transfer\",\n  \"request_ref\":       \"xfer-m2m-{{$timestamp}}\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v2/wallets/transfer",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v2",
+                "wallets",
+                "transfer"
+              ]
+            },
+            "description": "Run **only** when the current `access_token` is an M2M one (from 00 - Auth › 01)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 403', () => pm.expect(pm.response.code).to.eql(403));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Transfer without TFA -> 401",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to_org_id\":         2001,\n  \"currency_code\":     \"NGN\",\n  \"amount\":            10.00,\n  \"financial_service\": \"intercompany.transfer\",\n  \"request_ref\":       \"xfer-notfa-{{$timestamp}}\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v2/wallets/transfer",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v2",
+                "wallets",
+                "transfer"
+              ]
+            },
+            "description": "Run with a **user** token that has NOT been elevated via tfa-verify. Expect `401 TFA required`."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 401', () => pm.expect(pm.response.code).to.eql(401));",
+                  "pm.test('TFA in message', () => pm.expect(pm.response.json().message).to.match(/TFA/i));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Idempotency: duplicate request_ref -> success twice",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"currency_code\":     \"NGN\",\n  \"amount\":            100.00,\n  \"balance_type\":      \"wallet\",\n  \"financial_service\": \"manual.topup\",\n  \"request_ref\":       \"idempo-fixed-001\",\n  \"narration\":         \"Idempotency smoke test\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v2/wallets/credit",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v2",
+                "wallets",
+                "credit"
+              ]
+            },
+            "description": "Send twice — the second call returns the SAME result without double-applying."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.expect(pm.response.code).to.eql(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

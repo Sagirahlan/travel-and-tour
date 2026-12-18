@@ -1,0 +1,23 @@
+meta {
+  name: Reverse (TFA)
+  type: http
+  seq: 9
+}
+
+post {
+  url: {{base_url}}/api/v2/wallets/reverse
+  body: json
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+  X-TFA-Code: {{tfa_code}}
+}
+
+body:json {
+  {
+    "history_id": {{history_id}},
+    "reason":     "Postman test reversal"
+  }
+}

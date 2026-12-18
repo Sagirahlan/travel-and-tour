@@ -1,0 +1,98 @@
+meta {
+  name: 02a. User auto-login
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{base_url}}/api/v2/auth/user-auto-login
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+body:json {
+  {
+    "username": "{{username}}",
+    "userid": {{user_id}}
+  }
+}
+
+vars:pre-request {
+  user_id: 1
+}
+
+script:pre-request {
+  // HMAC mint like M2M/login — api_secret signs only; never POSTed. No pwd.
+  const CryptoJS = require('crypto-js');
+  
+  const pick = (name) => {
+    try { const e = bru.getEnvVar(name); if (e) return String(e); } catch (e) {}
+    try { const c = bru.getCollectionVar(name); if (c) return String(c); } catch (e) {}
+    try { const v = bru.getVar(name); if (v) return String(v); } catch (e) {}
+    try {
+      const i = bru.interpolate('{{' + name + '}}');
+      if (i && i.indexOf('{{') === -1) return String(i);
+    } catch (e) {}
+    return '';
+  };
+  
+  const username = pick('username');
+  const userIdRaw = pick('user_id') || pick('userid');
+  const userId = parseInt(userIdRaw, 10);
+  const apiKey = pick('api_key');
+  const apiSecret = pick('api_secret');
+  if (!apiKey || !apiSecret) {
+    throw new Error('Set api_key and api_secret in the active Bruno environment (local).');
+  }
+  if (!username || !userId) {
+    throw new Error('Set username and user_id in the active Bruno environment.');
+  }
+  
+  const rawBody = JSON.stringify({ username: String(username), userid: userId });
+  const ts = String(Math.floor(Date.now() / 1000));
+  let nonce = '';
+  for (let i = 0; i < 32; i++) nonce += Math.floor(Math.random() * 16).toString(16);
+  const path = '/api/v2/auth/user-auto-login';
+  const bodyHash = CryptoJS.SHA256(rawBody).toString();
+  const sts = [ts, nonce, 'POST', path, bodyHash].join('\n');
+  const sig = CryptoJS.HmacSHA256(sts, apiSecret).toString();
+  
+  req.setBody(rawBody);
+  req.setHeaders({
+    'Content-Type': 'application/json',
+    'Accept': 'application/json',
+    'X-Api-Key': apiKey,
+    'X-Api-Timestamp': ts,
+    'X-Api-Nonce': nonce,
+    'X-Api-Signature': sig
+  });
+}
+
+script:post-response {
+  try {
+    const j = res.getBody();
+    const data = typeof j === 'string' ? JSON.parse(j) : j;
+    const d = data && data.data;
+    if (d && d.access_token) {
+      bru.setEnvVar("access_token", d.access_token);
+      bru.setEnvVar("jwt_user_token", d.access_token);
+    }
+    if (d && d.user_id != null) bru.setEnvVar("user_id", String(d.user_id));
+    if (d && d.org_id != null) bru.setEnvVar("org_id", String(d.org_id));
+    if (d && d.org_title) bru.setEnvVar("org_title", d.org_title);
+    if (d && d.user_api_key) bru.setEnvVar("user_api_key", d.user_api_key);
+    if (d && d.expires_in != null) {
+      bru.setEnvVar("expires_at", String(Date.now() + (Number(d.expires_in) * 1000)));
+    }
+  } catch (e) {}
+}
+
+docs {
+  Integrator auto-login: HMAC headers (secret never POSTed) + body `{ username, userid }`.
+  Same user JWT response as `/auth/login`. TFA still via `/auth/tfa-verify` at approvals.
+}

@@ -1,0 +1,93 @@
+meta {
+  name: 02. User login
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{base_url}}/api/v2/auth/login
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+body:json {
+  {
+    "username": "{{username}}",
+    "pwd": "{{pwd_wire}}"
+  }
+}
+
+script:pre-request {
+  // MD5 pwd + HMAC mint. X-Api-* applied via req.setHeaders (not {{vars}} in Headers UI).
+  const CryptoJS = require('crypto-js');
+
+  const pick = (name) => {
+    try { const e = bru.getEnvVar(name); if (e) return String(e); } catch (e) {}
+    try { const c = bru.getCollectionVar(name); if (c) return String(c); } catch (e) {}
+    try { const v = bru.getVar(name); if (v) return String(v); } catch (e) {}
+    try {
+      const i = bru.interpolate('{{' + name + '}}');
+      if (i && i.indexOf('{{') === -1) return String(i);
+    } catch (e) {}
+    return '';
+  };
+
+  const plain = pick('pwd');
+  const pwdWire = /^[a-f0-9]{32}$/i.test(plain)
+    ? plain.toLowerCase()
+    : CryptoJS.MD5(String(plain)).toString();
+  bru.setVar('pwd_wire', pwdWire);
+
+  const username = pick('username');
+  const apiKey = pick('api_key');
+  const apiSecret = pick('api_secret');
+  if (!apiKey || !apiSecret) {
+    throw new Error('Set api_key and api_secret in the active Bruno environment (local).');
+  }
+
+  const rawBody = JSON.stringify({ username: String(username), pwd: pwdWire });
+  const ts = String(Math.floor(Date.now() / 1000));
+  let nonce = '';
+  for (let i = 0; i < 32; i++) nonce += Math.floor(Math.random() * 16).toString(16);
+  const path = '/api/v2/auth/login';
+  const bodyHash = CryptoJS.SHA256(rawBody).toString();
+  const sts = [ts, nonce, 'POST', path, bodyHash].join('\n');
+  const sig = CryptoJS.HmacSHA256(sts, apiSecret).toString();
+
+  req.setBody(rawBody);
+  req.setHeaders({
+    'Content-Type': 'application/json',
+    'Accept': 'application/json',
+    'X-Api-Key': apiKey,
+    'X-Api-Timestamp': ts,
+    'X-Api-Nonce': nonce,
+    'X-Api-Signature': sig
+  });
+}
+
+script:post-response {
+  try {
+    const j = res.getBody();
+    const data = typeof j === 'string' ? JSON.parse(j) : j;
+    const d = data && data.data;
+    if (d && d.access_token) {
+      bru.setEnvVar("access_token", d.access_token);
+    }
+    if (d && d.user_id != null) bru.setEnvVar("user_id", String(d.user_id));
+    if (d && d.org_id != null) bru.setEnvVar("org_id", String(d.org_id));
+    if (d && d.org_title) bru.setEnvVar("org_title", d.org_title);
+    if (d && d.user_api_key) bru.setEnvVar("user_api_key", d.user_api_key);
+    if (d && d.expires_in != null) {
+      bru.setEnvVar("expires_at", String(Date.now() + (Number(d.expires_in) * 1000)));
+    }
+  } catch (e) {}
+}
+
+docs {
+  Integrator login: MD5 `pwd` + HMAC mint headers. Keep `api_secret` in env only (never POSTed).
+}

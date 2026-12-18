@@ -1,0 +1,35 @@
+meta {
+  name: Cancel schedule (Draft only)
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{base_url}}/api/v2/payments/schedules/{{batch_id}}/cancel
+  body: none
+  auth: none
+}
+
+headers {
+  Accept: application/json
+  Authorization: Bearer {{jwt_user_token}}
+}
+
+docs {
+  Hard-deletes Draft schedules only. For Pending / Partial Approval use Reject schedule.
+}
+
+script:post-response {
+  try {
+    const j = res.getBody();
+    const data = typeof j === 'string' ? JSON.parse(j) : j;
+    const d = (data && data.data) ? data.data : data;
+  if (d.batchId != null) bru.setEnvVar("batch_id", String(d.batchId));
+    if (d.id != null && !d.batchId) bru.setEnvVar("batch_id", String(d.id));
+    if (Array.isArray(d.items) && d.items[0]) {
+      const it = d.items[0];
+      if (it.batchId != null) bru.setEnvVar("batch_id", String(it.batchId));
+      else if (it.id != null) bru.setEnvVar("batch_id", String(it.id));
+    }
+  } catch (e) {}
+}

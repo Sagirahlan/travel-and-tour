@@ -1,0 +1,21 @@
+meta {
+  name: BVN (basic)
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{base_url}}/api/v2/verify/bvn
+  body: json
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+body:json {
+  {
+    "bvn": "12345678901"
+  }
+}

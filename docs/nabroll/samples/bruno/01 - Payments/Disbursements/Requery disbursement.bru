@@ -1,0 +1,26 @@
+meta {
+  name: Requery disbursement
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{base_url}}/api/v2/payments/disbursements/{{disbursement_id}}/requery
+  body: none
+}
+
+headers {
+  Accept: application/json
+}
+
+script:post-response {
+  try {
+    const j = res.getBody();
+    const data = typeof j === 'string' ? JSON.parse(j) : j;
+    const d = (data && data.data) ? data.data : data;
+  if (d.id != null) bru.setEnvVar("disbursement_id", String(d.id));
+    if (Array.isArray(d.items) && d.items[0] && d.items[0].id != null) {
+      bru.setEnvVar("disbursement_id", String(d.items[0].id));
+    }
+  } catch (e) {}
+}

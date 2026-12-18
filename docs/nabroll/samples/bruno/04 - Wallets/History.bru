@@ -1,0 +1,32 @@
+meta {
+  name: History
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{base_url}}/api/v2/wallets/history
+  body: none
+}
+
+headers {
+  Accept: application/json
+}
+
+params:query {
+  currency: NGN
+  limit: 50
+  offset: 0
+}
+
+script:post-response {
+  try {
+    const j = res.getBody();
+    const data = typeof j === 'string' ? JSON.parse(j) : j;
+    const d = (data && data.data) ? data.data : data;
+  if (Array.isArray(d.items) && d.items[0] && d.items[0].id != null) {
+      bru.setEnvVar("history_id", String(d.items[0].id));
+    }
+    if (d.id != null) bru.setEnvVar("history_id", String(d.id));
+  } catch (e) {}
+}

@@ -1,0 +1,29 @@
+meta {
+  name: M2M cannot transfer (user-only) -> 403
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{base_url}}/api/v2/wallets/transfer
+  body: json
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+body:json {
+  {
+    "to_org_id":         2001,
+    "currency_code":     "NGN",
+    "amount":            100.00,
+    "financial_service": "intercompany.transfer",
+    "request_ref":       "xfer-m2m-{{$timestamp}}"
+  }
+}
+
+docs {
+  Run **only** when the current `access_token` is an M2M one (from 00 - Auth › 01).
+}

@@ -1,0 +1,82 @@
+meta {
+  name: Add schedule items
+  type: http
+  seq: 8
+}
+
+post {
+  url: {{base_url}}/api/v2/payments/schedules/{{batch_id}}/items
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+  Authorization: Bearer {{jwt_user_token}}
+}
+
+body:json {
+  {
+    "items": [
+      {
+        "credit_acct_name": "Jane Doe",
+        "credit_acct_no": "{{acct_no}}",
+        "credit_bank_code": "{{bank_code}}",
+        "amount": 1500.50,
+        "narration": "Bruno sample line",
+        "is_card_loading": true
+      },
+      {
+        "reference_no": "BRUNO-006",
+        "credit_acct_name": "Jane Tom",
+        "credit_acct_no": "{{acct_no}}",
+        "credit_bank_code": "{{bank_code}}",
+        "amount": 25500.50,
+        "narration": "Bruno sample line",
+        "is_card_loading": true
+      },
+      {
+        "reference_no": "BRUNO-007",
+        "credit_acct_name": "Jane Doe",
+        "credit_acct_no": "{{acct_no}}",
+        "credit_bank_code": "{{bank_code}}",
+        "amount": 1500.50,
+        "narration": "Bruno sample line",
+        "is_card_loading": false
+      },
+      {
+        "reference_no": "BRUNO-008",
+        "credit_acct_name": "Jane Tom",
+        "credit_acct_no": "{{acct_no}}",
+        "credit_bank_code": "{{bank_code}}",
+        "amount": 25500.50,
+        "narration": "Bruno sample line",
+        "is_card_loading": true
+      }
+    ]
+  }
+}
+
+docs {
+  Scope: `payment.schedule.items.create` (user token).
+  Run after **Create schedule** so `batch_id` is set.
+  
+  Required per item (snake_case):
+  - `credit_acct_name`, `credit_acct_no`, `credit_bank_code`, `amount`
+  
+  Optional: `reference_no` → `usr_emp_id` (unique per schedule when set; omit/null OK),
+  `narration`, `is_card_loading` (only when schedule payment_method_id = 3).
+  
+  Persistence (uses jobs_local.charges_fee_bearer + organizations.charge_cumulative):
+  - Customer: amount=request; net_pay=round(request-charge_cumulative,2); cumulative_charges=charge_cumulative
+  - Merchant: amount=round(request+charge_cumulative,2); net_pay=request; cumulative_charges=charge_cumulative
+  - `credit_acct_no` → `acc_no` only (not paid_branch)
+  - `c_bankid` from `client_usr_banks` ⋈ `banks` on `bank_code` for JWT org
+  
+  Bulk: up to 40k items; validated then insert_batch in chunks.
+  Duplicate non-empty `reference_no` → `06` DUPLICATE TRANSACTION.
+  
+  Success data: `{ batch_id, created, total_items, total_amount, grand_total }`
+  (`total_amount` = SUM(net_pay), `grand_total` = SUM(amount))
+}

@@ -1,0 +1,34 @@
+meta {
+  name: 05. Refresh token
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{base_url}}/api/v2/auth/refresh
+  body: none
+  auth: none
+}
+
+headers {
+  Accept: application/json
+  Authorization: Bearer {{org_bearer_token}}
+}
+
+script:post-response {
+  try {
+    const j = res.getBody();
+    const data = typeof j === 'string' ? JSON.parse(j) : j;
+    const d = data && data.data;
+    if (d && d.access_token) {
+      bru.setEnvVar("access_token", d.access_token);
+    }
+    if (d && d.user_id != null) bru.setEnvVar("user_id", String(d.user_id));
+    if (d && d.org_id != null) bru.setEnvVar("org_id", String(d.org_id));
+    if (d && d.org_title) bru.setEnvVar("org_title", d.org_title);
+    if (d && d.user_api_key) bru.setEnvVar("user_api_key", d.user_api_key);
+    if (d && d.expires_in != null) {
+      bru.setEnvVar("expires_at", String(Date.now() + (Number(d.expires_in) * 1000)));
+    }
+  } catch (e) {}
+}

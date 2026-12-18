@@ -1,0 +1,86 @@
+meta {
+  name: 02b. App login (SPA / mobile)
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{base_url}}/api/v2/auth/app-login
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+body:json {
+  {}
+}
+
+script:pre-request {
+  const CryptoJS = require('crypto-js');
+
+  const pick = (name) => {
+    try { const e = bru.getEnvVar(name); if (e) return String(e); } catch (e) {}
+    try { const c = bru.getCollectionVar(name); if (c) return String(c); } catch (e) {}
+    try { const v = bru.getVar(name); if (v) return String(v); } catch (e) {}
+    try {
+      const i = bru.interpolate('{{' + name + '}}');
+      if (i && i.indexOf('{{') === -1) return String(i);
+    } catch (e) {}
+    return '';
+  };
+
+  const orgId = pick('org_id');
+  const username = pick('username');
+  const plain = pick('pwd');
+  if (!orgId) {
+    throw new Error('Set org_id in the active Bruno environment (organizations.org_id).');
+  }
+  if (!username) {
+    throw new Error('Set username in the active Bruno environment.');
+  }
+  if (!plain) {
+    throw new Error('Set pwd in the active Bruno environment (plaintext; this script MD5s it).');
+  }
+
+  const pwdWire = /^[a-f0-9]{32}$/i.test(plain)
+    ? plain.toLowerCase()
+    : CryptoJS.MD5(String(plain)).toString();
+
+  const rawBody = JSON.stringify({
+    org_id: Number(orgId),
+    username: username,
+    pwd: pwdWire
+  });
+  req.setBody(rawBody);
+  req.setHeaders({
+    'Content-Type': 'application/json',
+    'Accept': 'application/json'
+  });
+}
+
+script:post-response {
+  try {
+    const j = res.getBody();
+    const data = typeof j === 'string' ? JSON.parse(j) : j;
+    const d = data && data.data;
+    if (d && d.access_token) {
+      bru.setEnvVar("access_token", d.access_token);
+    }
+    if (d && d.user_id != null) bru.setEnvVar("user_id", String(d.user_id));
+    if (d && d.org_id != null) bru.setEnvVar("org_id", String(d.org_id));
+    if (d && d.org_title) bru.setEnvVar("org_title", d.org_title);
+    if (d && d.user_api_key) bru.setEnvVar("user_api_key", d.user_api_key);
+    if (d && d.expires_in != null) {
+      bru.setEnvVar("expires_at", String(Date.now() + (Number(d.expires_in) * 1000)));
+    }
+  } catch (e) {}
+}
+
+docs {
+  SPA / mobile login with `org_id` (not org_code). Never send api_secret.
+  Response uses `org_title` (from organizations.sub_org_title) — never org_code.
+}

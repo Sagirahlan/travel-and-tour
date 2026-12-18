@@ -1,0 +1,25 @@
+meta {
+  name: Release (unsettled -> available)
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{base_url}}/api/v2/wallets/release
+  body: json
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+body:json {
+  {
+    "currency_code":     "NGN",
+    "amount":            1000.00,
+    "financial_service": "funds.release",
+    "request_ref":       "release-{{$timestamp}}",
+    "narration":         "Funds released to available"
+  }
+}

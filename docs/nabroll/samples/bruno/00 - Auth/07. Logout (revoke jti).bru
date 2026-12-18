@@ -1,0 +1,16 @@
+meta {
+  name: 07. Logout (revoke jti)
+  type: http
+  seq: 8
+}
+
+post {
+  url: {{base_url}}/api/v2/auth/logout
+  body: none
+  auth: none
+}
+
+headers {
+  Accept: application/json
+  Authorization: Bearer {{jwt_org_token}}
+}

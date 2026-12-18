@@ -1,0 +1,19 @@
+meta {
+  name: History
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{base_url}}/api/v2/vas/history
+  body: none
+}
+
+headers {
+  Accept: application/json
+}
+
+params:query {
+  page: 1
+  per_page: 25
+}

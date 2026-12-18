@@ -1,0 +1,43 @@
+meta {
+  name: Initiate collection
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{base_url}}/api/v2/collections/initiate
+  body: json
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+body:json {
+  {
+    "payerRefNo": "BRUNO-INV-001",
+    "payerName": "Ada Lovelace",
+    "description": "Bruno sample collection",
+    "amount": 15000.00,
+    "mobile": "{{phone}}",
+    "email": "ada@example.com",
+    "responseUrl": "https://merchant.example/return",
+    "feeBearer": "Customer",
+    "metaData": "{\"source\":\"bruno\"}"
+  }
+}
+
+script:post-response {
+  try {
+    const j = res.getBody();
+    const data = typeof j === 'string' ? JSON.parse(j) : j;
+    const d = (data && data.data) ? data.data : data;
+    if (d.transactionRef) bru.setEnvVar("transaction_ref", String(d.transactionRef));
+    if (d.paymentCode) bru.setEnvVar("payment_code", String(d.paymentCode));
+  } catch (e) {}
+}
+
+docs {
+  Scope: `collections.initiate`. Minimum amount NGN 100. `payerRefNo` unique per org.
+}

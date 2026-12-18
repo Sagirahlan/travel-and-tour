@@ -1,0 +1,30 @@
+meta {
+  name: Idempotency: duplicate request_ref -> success twice
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{base_url}}/api/v2/wallets/credit
+  body: json
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+body:json {
+  {
+    "currency_code":     "NGN",
+    "amount":            100.00,
+    "balance_type":      "wallet",
+    "financial_service": "manual.topup",
+    "request_ref":       "idempo-fixed-001",
+    "narration":         "Idempotency smoke test"
+  }
+}
+
+docs {
+  Send twice — the second call returns the SAME result without double-applying.
+}

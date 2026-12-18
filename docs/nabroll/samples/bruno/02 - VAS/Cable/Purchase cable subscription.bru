@@ -1,0 +1,25 @@
+meta {
+  name: Purchase cable subscription
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{base_url}}/api/v2/vas/cable/purchase
+  body: json
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+body:json {
+  {
+    "provider":  "DSTV",
+    "smartcard": "12345678",
+    "bouquet":   "DSTV-COMPACT",
+    "amount":    10500.00,
+    "orderID":   "cable-{{$timestamp}}"
+  }
+}

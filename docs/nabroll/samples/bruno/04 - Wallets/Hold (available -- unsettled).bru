@@ -1,0 +1,25 @@
+meta {
+  name: Hold (available -> unsettled)
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{base_url}}/api/v2/wallets/hold
+  body: json
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+body:json {
+  {
+    "currency_code":     "NGN",
+    "amount":            1000.00,
+    "financial_service": "funds.hold",
+    "request_ref":       "hold-{{$timestamp}}",
+    "narration":         "Funds hold for pending payment"
+  }
+}

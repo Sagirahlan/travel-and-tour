@@ -1,0 +1,86 @@
+meta {
+  name: 01. M2M login (machine-to-machine)
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{base_url}}/api/v2/auth/m2m
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+body:json {
+  {}
+}
+
+script:pre-request {
+  // HMAC mint — set X-Api-* on the request object (do not put {{hmac_*}} in Headers;
+  // empty env api_key/api_secret previously left those headers blank).
+  const CryptoJS = require('crypto-js');
+
+  const pick = (name) => {
+    try { const e = bru.getEnvVar(name); if (e) return String(e); } catch (e) {}
+    try { const c = bru.getCollectionVar(name); if (c) return String(c); } catch (e) {}
+    try { const v = bru.getVar(name); if (v) return String(v); } catch (e) {}
+    try {
+      const i = bru.interpolate('{{' + name + '}}');
+      if (i && i.indexOf('{{') === -1) return String(i);
+    } catch (e) {}
+    return '';
+  };
+
+  const apiKey = pick('api_key');
+  const apiSecret = pick('api_secret');
+  if (!apiKey || !apiSecret) {
+    throw new Error('Set api_key and api_secret in the active Bruno environment (local).');
+  }
+
+  const rawBody = '{}';
+  const ts = String(Math.floor(Date.now() / 1000));
+  let nonce = '';
+  for (let i = 0; i < 32; i++) nonce += Math.floor(Math.random() * 16).toString(16);
+  const path = '/api/v2/auth/m2m';
+  const bodyHash = CryptoJS.SHA256(rawBody).toString();
+  const sts = [ts, nonce, 'POST', path, bodyHash].join('\n');
+  const sig = CryptoJS.HmacSHA256(sts, apiSecret).toString();
+
+  req.setBody(rawBody);
+  req.setHeaders({
+    'Content-Type': 'application/json',
+    'Accept': 'application/json',
+    'X-Api-Key': apiKey,
+    'X-Api-Timestamp': ts,
+    'X-Api-Nonce': nonce,
+    'X-Api-Signature': sig
+  });
+}
+
+script:post-response {
+  try {
+    const j = res.getBody();
+    const data = typeof j === 'string' ? JSON.parse(j) : j;
+    const d = data && data.data;
+    if (d && d.access_token) {
+      bru.setEnvVar("access_token", d.access_token);
+    }
+    if (d && d.user_id != null) bru.setEnvVar("user_id", String(d.user_id));
+    if (d && d.org_id != null) bru.setEnvVar("org_id", String(d.org_id));
+    if (d && d.org_title) bru.setEnvVar("org_title", d.org_title);
+    if (d && d.user_api_key) bru.setEnvVar("user_api_key", d.user_api_key);
+    if (d && d.expires_in != null) {
+      bru.setEnvVar("expires_at", String(Date.now() + (Number(d.expires_in) * 1000)));
+    }
+  } catch (e) {}
+}
+
+docs {
+  Mints an org-only JWT via HMAC headers. Env `api_secret` is used only to sign — never POSTed.
+  
+  Headers (set by pre-request): `X-Api-Key`, `X-Api-Timestamp`, `X-Api-Nonce`, `X-Api-Signature`
+}

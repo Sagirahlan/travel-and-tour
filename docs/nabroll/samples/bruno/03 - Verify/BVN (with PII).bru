@@ -1,0 +1,26 @@
+meta {
+  name: BVN (with PII)
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{base_url}}/api/v2/verify/bvn/full
+  body: json
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+body:json {
+  {
+    "bvn": "12345678901",
+    "dob": "1991-04-23"
+  }
+}
+
+docs {
+  Requires the stricter `verify.bvn.with-details` scope (granted via `api_v2_org_scopes`).
+}

@@ -1,0 +1,24 @@
+meta {
+  name: Bank account balance
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{base_url}}/api/v2/payments/bank-accounts/balance?bank_code={{bank_code}}&acct_no={{acct_no}}
+  body: none
+  auth: none
+}
+
+headers {
+  Accept: application/json
+  Authorization: Bearer {{jwt_user_token}}
+}
+
+docs {
+  Scope: `payment.bank-accounts.balance` (user JWT).
+  
+  Query: `bank_code` + `acct_no` (required). Aliases `bankCode` / `acctNo` also accepted.
+  
+  Set env `bank_code` and `acct_no` (e.g. 044 / 0123456789). Use a fresh user `access_token`.
+}

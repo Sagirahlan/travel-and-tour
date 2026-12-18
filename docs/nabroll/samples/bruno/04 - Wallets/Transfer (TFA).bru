@@ -1,0 +1,27 @@
+meta {
+  name: Transfer (TFA)
+  type: http
+  seq: 8
+}
+
+post {
+  url: {{base_url}}/api/v2/wallets/transfer
+  body: json
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+  X-TFA-Code: {{tfa_code}}
+}
+
+body:json {
+  {
+    "to_org_id":         2001,
+    "currency_code":     "NGN",
+    "amount":            500000.00,
+    "financial_service": "intercompany.transfer",
+    "request_ref":       "xfer-{{$timestamp}}",
+    "narration":         "Postman test transfer"
+  }
+}

@@ -1,0 +1,14 @@
+meta {
+  name: 06. Whoami (claims + effective scopes)
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{base_url}}/api/v2/auth/me
+  body: none
+}
+
+headers {
+  Accept: application/json
+}

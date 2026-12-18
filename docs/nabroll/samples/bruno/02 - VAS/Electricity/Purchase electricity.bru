@@ -1,0 +1,28 @@
+meta {
+  name: Purchase electricity
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{base_url}}/api/v2/vas/electricity/purchase
+  body: json
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+body:json {
+  {
+    "disco":    "IBEDC",
+    "meter":    "1234567890",
+    "amount":   2500.00,
+    "vendType": "PREPAID",
+    "orderID":  "elec-{{$timestamp}}",
+    "mobile":   "08012345678",
+    "email":    "customer@example.com",
+    "name":     "John Doe"
+  }
+}

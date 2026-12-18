@@ -1,0 +1,26 @@
+meta {
+  name: Charge
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{base_url}}/api/v2/wallets/charge
+  body: json
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+body:json {
+  {
+    "currency_code":     "NGN",
+    "amount":            50.00,
+    "balance_type":      "wallet",
+    "financial_service": "sft.charge",
+    "request_ref":       "charge-{{$timestamp}}",
+    "narration":         "SFT charge"
+  }
+}

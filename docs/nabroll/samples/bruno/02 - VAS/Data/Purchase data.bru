@@ -1,0 +1,25 @@
+meta {
+  name: Purchase data
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{base_url}}/api/v2/vas/data/purchase
+  body: json
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+body:json {
+  {
+    "mobile":   "08012345678",
+    "bundleId": "MTN-1GB-30D",
+    "telco":    "MTN",
+    "orderID":  "data-{{$timestamp}}",
+    "amount":   500.00
+  }
+}

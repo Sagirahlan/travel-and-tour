@@ -1,0 +1,24 @@
+meta {
+  name: Purchase airtime
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{base_url}}/api/v2/vas/airtime/purchase
+  body: json
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+body:json {
+  {
+    "mobile":  "08012345678",
+    "amount":  1000.00,
+    "telco":   "MTN",
+    "orderID": "airtime-{{$timestamp}}"
+  }
+}

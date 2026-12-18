@@ -1,0 +1,26 @@
+meta {
+  name: Credit
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{base_url}}/api/v2/wallets/credit
+  body: json
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+body:json {
+  {
+    "currency_code":     "NGN",
+    "amount":            10000.00,
+    "balance_type":      "wallet",
+    "financial_service": "manual.topup",
+    "request_ref":       "topup-{{$timestamp}}",
+    "narration":         "Cash deposit via bank teller"
+  }
+}

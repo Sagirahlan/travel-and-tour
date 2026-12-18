@@ -1,0 +1,43 @@
+meta {
+  name: Create schedule
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{base_url}}/api/v2/payments/schedules
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+  Authorization: Bearer {{jwt_user_token}}
+}
+
+body:json {
+  {
+    "schedule_title": "June payroll",
+    "debit_remark": "June payroll",
+    "debit_acct_no": "{{acct_no}}",
+    "debit_bank_code": "{{bank_code}}",
+    "payment_method": 3,
+    "charges_fee_bearer": "Merchant"
+  }
+}
+
+script:post-response {
+  try {
+    const j = res.getBody();
+    const data = typeof j === 'string' ? JSON.parse(j) : j;
+    const d = (data && data.data) ? data.data : data;
+    if (d.batch_id != null) bru.setEnvVar("batch_id", String(d.batch_id));
+    else if (d.batchId != null) bru.setEnvVar("batch_id", String(d.batchId));
+  } catch (e) {}
+}
+
+docs {
+  Scope: `payment.schedule.create` (user token).
+  Body fields are snake_case (camelCase aliases still accepted).
+}

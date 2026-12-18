@@ -1,0 +1,26 @@
+meta {
+  name: NUBAN
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{base_url}}/api/v2/verify/nuban?bank_code={{bank_code}}&acct_no={{acct_no}}
+  body: none
+  auth: none
+}
+
+params:query {
+  bank_code: {{bank_code}}
+  acct_no: {{acct_no}}
+}
+
+headers {
+  Accept: application/json
+  Authorization: Bearer {{jwt_org_token}}
+}
+
+docs {
+  Scope: `verify.nuban` (when enabled for the org/user).
+  Query: `bank_code` + `acct_no` (aliases: `bankCode`, `acctNo`).
+}
